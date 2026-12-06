@@ -5,6 +5,7 @@
 */
 
 import { JWToken } from "./JWToken.mjs";
+import CryptoHandler from "./CryptoHandler.mjs";
 
 
 const ALLOWED_ORIGIN = "https://subversivo58.github.io";
@@ -52,7 +53,7 @@ function corsResponse(response) {
     const headers = new Headers(response.headers);
 
     headers.set("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
-    headers.set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+    headers.set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
     headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
     headers.set("Access-Control-Max-Age", "86400");
     headers.set("Vary", "Origin");
@@ -77,6 +78,7 @@ function handlePreflight(request) {
     const allowedMethods = [
         "GET",
         "POST",
+        "PATCH",
         "DELETE"
     ];
 
@@ -361,6 +363,291 @@ async function handleAnalytics(request, env) {
 }
 
 
+
+function decodeBase64Url(value) {
+    const text = value.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(text + "=".repeat((4 - text.length % 4) % 4));
+    return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
+function validCommentPayload(data) {
+    return data &&
+        typeof data.post_id === "string" &&
+        /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/.test(data.post_id) &&
+        typeof data.identity_id === "string" &&
+        data.identity_id.trim().length > 0 &&
+        data.identity_id.length <= 256 &&
+        typeof data.content === "string" &&
+        data.content.trim().length > 0 &&
+        Array.from(data.content).length <= 2000 &&
+        typeof data.liked === "boolean" &&
+        typeof data.node_url === "string" &&
+        typeof data.signature === "string" &&
+        typeof data.signed_payload === "string";
+}
+
+async function verifyCommentSignature(data) {
+    let signed;
+    try {
+        signed = JSON.parse(data.signed_payload);
+    } catch {
+        return false;
+    }
+
+    if (
+        !signed ||
+        signed.post_id !== data.post_id ||
+        signed.identity_id !== data.identity_id ||
+        signed.content !== data.content ||
+        signed.liked !== data.liked
+    ) {
+        return false;
+    }
+
+    const signedAlias = Object.prototype.hasOwnProperty.call(signed, "alias");
+    if (
+        (signedAlias && (typeof signed.alias !== "string" || signed.alias !== data.alias)) ||
+        (!signedAlias && data.alias !== undefined)
+    ) {
+        return false;
+    }
+
+    let node;
+    try {
+        node = new URL(data.node_url);
+    } catch {
+        return false;
+    }
+
+    if (node.protocol !== "https:" || node.username || node.password) {
+        return false;
+    }
+
+    try {
+        const response = await fetch(new URL(
+            "/api/keys/" + encodeURIComponent(data.identity_id),
+            node.origin
+        ));
+        if (!response.ok) return false;
+
+        const keyData = await response.json();
+        const jwk = keyData?.publicKey;
+        if (keyData?.found !== true || jwk?.kty !== "EC" || jwk?.crv !== "P-256") {
+            return false;
+        }
+
+        const key = await CryptoHandler.import(
+            jwk,
+            {name:"ECDSA", namedCurve:"P-256"},
+            false,
+            ["verify"],
+            "jwk"
+        );
+
+        return await CryptoHandler.ecdsa.verify(
+            key,
+            decodeBase64Url(data.signature),
+            new TextEncoder().encode(data.signed_payload),
+            "SHA-256"
+        );
+    } catch {
+        return false;
+    }
+}
+
+async function handleCommentSubmission(request, env) {
+    let data;
+    try {
+        data = await request.json();
+    } catch {
+        return errorResponse("Invalid JSON", 400);
+    }
+
+    if (!validCommentPayload(data)) {
+        return errorResponse("Invalid comment data", 400);
+    }
+    if (data.alias !== undefined &&
+        (typeof data.alias !== "string" || !data.alias.trim() || data.alias.length > 100)) {
+        return errorResponse("Invalid public alias", 400);
+    }
+    if (data.avatar !== undefined &&
+        (typeof data.avatar !== "string" || !data.avatar.startsWith("data:image/webp;base64,"))) {
+        return errorResponse("Invalid avatar", 400);
+    }
+    if (!(await verifyCommentSignature(data))) {
+        return errorResponse("Invalid identity signature", 401);
+    }
+
+    const id = crypto.randomUUID();
+    const statements = [
+        env.DB.prepare(
+            "INSERT INTO comment_profiles (identity_id, alias, avatar, updated_at) " +
+            "VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) " +
+            "ON CONFLICT(identity_id) DO UPDATE SET alias=excluded.alias, " +
+            "avatar=excluded.avatar, updated_at=excluded.updated_at"
+        ).bind(data.identity_id, data.alias?.trim() || null, data.avatar || null),
+        env.DB.prepare(
+            "INSERT INTO comments (id, post_id, identity_id, content, status) " +
+            "VALUES (?, ?, ?, ?, 'pending')"
+        ).bind(id, data.post_id, data.identity_id, data.content.trim())
+    ];
+
+    if (data.liked) {
+        statements.push(env.DB.prepare(
+            "INSERT INTO post_likes (post_id, total) VALUES (?, 1) " +
+            "ON CONFLICT(post_id) DO UPDATE SET total=total+1"
+        ).bind(data.post_id));
+    }
+
+    try {
+        await env.DB.batch(statements);
+        return jsonResponse({success:true, id, status:"pending"}, 201);
+    } catch {
+        return errorResponse("Failed to save comment", 500);
+    }
+}
+
+async function handlePublicComments(env, url) {
+    const postId = url.searchParams.get("post_id");
+    const pageText = url.searchParams.get("page") ?? "1";
+    const limitText = url.searchParams.get("limit") ?? "20";
+    const page = Number(pageText);
+    const limit = Number(limitText);
+
+    if (typeof postId !== "string" ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/.test(postId)) {
+        return errorResponse("Invalid post ID", 400);
+    }
+    if (!/^[1-9]\d*$/.test(pageText) || !Number.isSafeInteger(page) ||
+        !/^[1-9]\d*$/.test(limitText) || !Number.isSafeInteger(limit) || limit > 50) {
+        return errorResponse("Invalid pagination", 400);
+    }
+
+    const offset = (page - 1) * limit;
+    try {
+        const count = await env.DB.prepare(
+            "SELECT COUNT(*) AS total FROM comments WHERE post_id=? AND status='approved'"
+        ).bind(postId).first();
+        const likes = await env.DB.prepare(
+            "SELECT total FROM post_likes WHERE post_id=?"
+        ).bind(postId).first();
+        const result = await env.DB.prepare(
+            "SELECT c.id, p.alias, p.avatar, c.content, c.created_at " +
+            "FROM comments c LEFT JOIN comment_profiles p ON p.identity_id=c.identity_id " +
+            "WHERE c.post_id=? AND c.status='approved' " +
+            "ORDER BY c.created_at DESC, c.id DESC LIMIT ? OFFSET ?"
+        ).bind(postId, limit, offset).all();
+        const total = count?.total || 0;
+
+        return jsonResponse({
+            comments:result.results,
+            page,
+            limit,
+            total,
+            has_more:offset + result.results.length < total,
+            likes:likes?.total || 0
+        });
+    } catch {
+        return errorResponse("Failed to retrieve comments", 500);
+    }
+}
+
+async function listAdminComments(env, url) {
+    const pageText = url.searchParams.get("page") ?? "1";
+    const limitText = url.searchParams.get("limit") ?? "25";
+    const status = url.searchParams.get("status") ?? "all";
+    const page = Number(pageText);
+    const limit = Number(limitText);
+
+    if (!/^[1-9]\d*$/.test(pageText) || !Number.isSafeInteger(page) ||
+        !/^[1-9]\d*$/.test(limitText) || !Number.isSafeInteger(limit) ||
+        limit > 100 || !["all","pending","approved","rejected"].includes(status)) {
+        return errorResponse("Invalid pagination or status", 400);
+    }
+
+    const filtered = status !== "all";
+    const offset = (page - 1) * limit;
+    try {
+        const count = await env.DB.prepare(
+            "SELECT COUNT(*) AS total FROM comments " + (filtered ? "WHERE status=?" : "")
+        ).bind(...(filtered ? [status] : [])).first();
+        const result = await env.DB.prepare(
+            "SELECT c.id, c.post_id, c.content, c.identity_id, p.alias, p.avatar, " +
+            "c.created_at, c.status FROM comments c " +
+            "LEFT JOIN comment_profiles p ON p.identity_id=c.identity_id " +
+            (filtered ? "WHERE c.status=? " : "") +
+            "ORDER BY c.created_at DESC, c.id DESC LIMIT ? OFFSET ?"
+        ).bind(...(filtered ? [status, limit, offset] : [limit, offset])).all();
+        const total = count?.total || 0;
+        return jsonResponse({
+            comments:result.results, page, limit, total,
+            has_more:offset + result.results.length < total, status
+        });
+    } catch {
+        return errorResponse("Failed to retrieve comments", 500);
+    }
+}
+
+async function getAdminComment(env, id) {
+    try {
+        const comment = await env.DB.prepare(
+            "SELECT c.id, c.post_id, c.content, c.identity_id, p.alias, p.avatar, " +
+            "c.created_at, c.status FROM comments c " +
+            "LEFT JOIN comment_profiles p ON p.identity_id=c.identity_id WHERE c.id=?"
+        ).bind(id).first();
+        return comment
+            ? jsonResponse({comment})
+            : errorResponse("Comment not found", 404);
+    } catch {
+        return errorResponse("Failed to retrieve comment", 500);
+    }
+}
+
+async function updateAdminComment(request, env, id) {
+    let data;
+    try {
+        data = await request.json();
+    } catch {
+        return errorResponse("Invalid JSON", 400);
+    }
+    if (!["approved","rejected"].includes(data?.status)) {
+        return errorResponse("Invalid comment status", 400);
+    }
+    try {
+        const result = await env.DB.prepare(
+            "UPDATE comments SET status=? WHERE id=?"
+        ).bind(data.status, id).run();
+        if (result.meta.changes === 0) return errorResponse("Comment not found", 404);
+        return jsonResponse({success:true, id, status:data.status});
+    } catch {
+        return errorResponse("Failed to update comment", 500);
+    }
+}
+
+async function deleteAdminComment(env, id) {
+    try {
+        const result = await env.DB.prepare(
+            "DELETE FROM comments WHERE id=?"
+        ).bind(id).run();
+        if (result.meta.changes === 0) return errorResponse("Comment not found", 404);
+        return jsonResponse({success:true, id});
+    } catch {
+        return errorResponse("Failed to delete comment", 500);
+    }
+}
+
+async function handleAdminCommentsRequest(request, env, id, url) {
+    const auth = await authenticateAdmin(request, env);
+    if (auth) return auth;
+    const method = request.method.toUpperCase();
+    if (!id && method === "GET") return listAdminComments(env, url);
+    if (id && method === "GET") return getAdminComment(env, id);
+    if (id && method === "PATCH") return updateAdminComment(request, env, id);
+    if (id && method === "DELETE") return deleteAdminComment(env, id);
+    return errorResponse("Method Not Allowed", 405);
+}
+
+
 // ============================================================
 // ADMIN HANDLERS
 // ============================================================
@@ -561,6 +848,7 @@ async function deleteAllRecords(env, table) {
 // ============================================================
 
 const publicRoutes = {
+    "POST /v1/comments": handleCommentSubmission,
     "POST /v1/feedback": handleFeedback,
     "POST /v1/errors": handleErrors,
     "POST /v1/analytics": handleAnalytics
@@ -685,6 +973,20 @@ async function handleRequest(request, env) {
         return corsResponse(
             await publicHandler(request, env)
         );
+    }
+
+    if (method === "GET" && pathname === "/v1/comments") {
+        return corsResponse(await handlePublicComments(env, url));
+    }
+
+    const commentsAdminMatch = pathname.match(
+        /^\/v1\/admin\/comments(?:\/([^/]+))?$/
+    );
+
+    if (commentsAdminMatch) {
+        return corsResponse(await handleAdminCommentsRequest(
+            request, env, commentsAdminMatch[1] || null, url
+        ));
     }
 
     const adminMatch = pathname.match(
