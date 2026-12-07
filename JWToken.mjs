@@ -1,8 +1,8 @@
 /**
- * Developer Tools - Browser environment inspection utilities
- * @license The MIT License (MIT)             - [https://github.com/subversivo58/subversivo58.github.io/blob/main/LICENSE]
- * @copyright Copyright (c) 2010-2026 Lauro Moraes - [https://github.com/subversivo58]
- * @version 0.1.0 [development stage]         - [https://github.com/subversivo58/subversivo58.github.io/blob/main/VERSIONING.md]
+ * JWToken.mjs - JSON Web Token creation, key management, decoding, verification, and refresh using Ed25519 (EdDSA).
+ * @license The MIT License (MIT)             - [https://github.com/subversivo58/blog-records/blob/main/LICENSE]
+ * @copyright Copyright (c) 2026 Lauro Moraes - [https://github.com/subversivo58]
+ * @version 0.1.0 [development stage]         - [https://github.com/subversivo58/blog-records]
  */
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -11,6 +11,11 @@ const ALGORITHM = "Ed25519";
 const JWT_ALGORITHM = "EdDSA";
 
 export class JWToken {
+/**
+ * Create a JWT service instance with optional issuer, audience, and clock-skew settings.
+ * @param {Object} [options] - Optional issuer, audience, and clock-skew configuration.
+ * @returns {*} The result of the operation.
+ */
   constructor({
     issuer,
     audience,
@@ -24,9 +29,14 @@ export class JWToken {
   }
 
   // --------------------------------------------------
-  // Utilitários
+  // Utilities
   // --------------------------------------------------
 
+/**
+ * Encode binary data as an unpadded Base64URL string.
+ * @param {*} data - Binary data to encode.
+ * @returns {*} The result of the operation.
+ */
   static base64UrlEncode(data) {
     const bytes = data instanceof Uint8Array
       ? data
@@ -44,6 +54,11 @@ export class JWToken {
       .replace(/=+$/g, "");
   }
 
+/**
+ * Decode a Base64URL string into a Uint8Array.
+ * @param {*} value - The value to encode or decode.
+ * @returns {*} The result of the operation.
+ */
   static base64UrlDecode(value) {
     const base64 = value
       .replace(/-/g, "+")
@@ -62,12 +77,22 @@ export class JWToken {
     );
   }
 
+/**
+ * Serialize a JSON value and encode it as Base64URL.
+ * @param {*} value - The value to encode or decode.
+ * @returns {*} The result of the operation.
+ */
   static encodeJSON(value) {
     return JWToken.base64UrlEncode(
       encoder.encode(JSON.stringify(value))
     );
   }
 
+/**
+ * Decode a Base64URL value and parse the resulting JSON.
+ * @param {*} value - The value to encode or decode.
+ * @returns {*} The result of the operation.
+ */
   static decodeJSON(value) {
     return JSON.parse(
       decoder.decode(
@@ -76,6 +101,12 @@ export class JWToken {
     );
   }
 
+/**
+ * Create an Error instance with a stable name and machine-readable code.
+ * @param {*} code - Machine-readable error code.
+ * @param {*} message - Human-readable error message.
+ * @returns {*} The result of the operation.
+ */
   static createError(code, message) {
     const error = new Error(message);
     error.name = code;
@@ -84,7 +115,7 @@ export class JWToken {
   }
 
   // --------------------------------------------------
-  // Geração de chaves
+  // Key generation
   // --------------------------------------------------
 
   async generateKeys({
@@ -117,7 +148,7 @@ export class JWToken {
   }
 
   // --------------------------------------------------
-  // Importação de chaves
+  // Key import
   // --------------------------------------------------
 
   async importKey({
@@ -165,7 +196,7 @@ export class JWToken {
   }
 
   // --------------------------------------------------
-  // Exportação de chaves
+  // Key export
   // --------------------------------------------------
 
   async exportKey({
@@ -197,7 +228,7 @@ export class JWToken {
   }
 
   // --------------------------------------------------
-  // Assinatura
+  // Signing
   // --------------------------------------------------
 
   async sign({
@@ -244,9 +275,14 @@ export class JWToken {
   }
 
   // --------------------------------------------------
-  // Decodificação
+  // Decoding
   // --------------------------------------------------
 
+/**
+ * Decode the header and payload of a compact JWT without verifying its signature.
+ * @param {*} token - Compact JWT string.
+ * @returns {*} The result of the operation.
+ */
   decode(token) {
     if (typeof token !== "string") {
       throw new Error("JWT inválido.");
@@ -363,9 +399,15 @@ export class JWToken {
   }
 
   // --------------------------------------------------
-  // Verificação de expiração
+  // Expiration check
   // --------------------------------------------------
 
+/**
+ * Determine whether a JWT has expired, optionally using a server-time and monotonic-clock reference.
+ * @param {*} token - Compact JWT string.
+ * @param {*} options - Configuration object containing the operation's named options.
+ * @returns {*} The result of the operation.
+ */
   isExpired(token, {
     serverTime,
     receivedMonotonic,
@@ -398,7 +440,7 @@ export class JWToken {
   }
 
   // --------------------------------------------------
-  // Renovação
+  // Refresh
   // --------------------------------------------------
 
   async refresh({
