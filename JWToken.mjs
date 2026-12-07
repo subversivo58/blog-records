@@ -118,6 +118,11 @@ export class JWToken {
   // Key generation
   // --------------------------------------------------
 
+  /**
+   * Generate an Ed25519 key pair and optionally store it under the supplied key identifier.
+   * @param {Object} options - Configuration object containing the operation's named options.
+   * @returns {Promise<*>} The result of the asynchronous operation.
+   */
   async generateKeys({
     keyId,
     extractable = true
@@ -151,6 +156,11 @@ export class JWToken {
   // Key import
   // --------------------------------------------------
 
+  /**
+   * Import an Ed25519 public or private key and store it in the instance key map.
+   * @param {Object} options - Configuration object containing the operation's named options.
+   * @returns {Promise<*>} The result of the asynchronous operation.
+   */
   async importKey({
     keyId,
     type,
@@ -199,6 +209,11 @@ export class JWToken {
   // Key export
   // --------------------------------------------------
 
+  /**
+   * Export a CryptoKey in JWK or Base64URL-encoded SPKI/PKCS8 format.
+   * @param {Object} options - Configuration object containing the operation's named options.
+   * @returns {Promise<*>} The result of the asynchronous operation.
+   */
   async exportKey({
     key,
     format
@@ -231,6 +246,11 @@ export class JWToken {
   // Signing
   // --------------------------------------------------
 
+  /**
+   * Create a compact JWT signed with the selected Ed25519 private key.
+   * @param {Object} options - Configuration object containing the operation's named options.
+   * @returns {Promise<*>} The result of the asynchronous operation.
+   */
   async sign({
     payload,
     keyId,
@@ -308,6 +328,11 @@ export class JWToken {
   // Verificação
   // --------------------------------------------------
 
+  /**
+   * Validate JWT structure, algorithm, key, required claims, issuer, audience, time constraints, and signature.
+   * @param {Object} options - Configuration object containing the operation's named options.
+   * @returns {Promise<*>} The result of the asynchronous operation.
+   */
   async verify({
     token,
     publicKey,
@@ -443,6 +468,11 @@ export class JWToken {
   // Refresh
   // --------------------------------------------------
 
+  /**
+   * Request a replacement JWT from the supplied endpoint and verify the returned token.
+   * @param {Object} options - Configuration object containing the operation's named options.
+   * @returns {Promise<*>} The result of the asynchronous operation.
+   */
   async refresh({
     url,
     token,
