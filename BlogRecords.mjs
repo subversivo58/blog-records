@@ -1,8 +1,10 @@
 
-/*
-  @license The MIT License (MIT)             - [https://github.com/subversivo58/blog-records/blob/main/LICENSE]
-  @copyright Copyright (c) 2026 Lauro Moraes - [https://github.com/subversivo58]
-*/
+/**
+ * @file BlogRecords.mjs
+ * @description Cloudflare Worker that handles public feedback, error reports, analytics, signed comments, and authenticated administrative record management.
+ * @license The MIT License (MIT) - [https://github.com/subversivo58/blog-records/blob/main/LICENSE]
+ * @copyright Copyright (c) 2026 Lauro Moraes - [https://github.com/subversivo58]
+ */
 
 import { JWToken } from "./JWToken.mjs";
 import CryptoHandler from "./CryptoHandler.mjs";
