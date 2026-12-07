@@ -1,7 +1,7 @@
 
 /*
   @license The MIT License (MIT)             - [https://github.com/subversivo58/blog-records/blob/main/LICENSE]
-  @copyright Copyright (c) 2010-2026 Lauro Moraes - [https://github.com/subversivo58]
+  @copyright Copyright (c) 2026 Lauro Moraes - [https://github.com/subversivo58]
 */
 
 import { JWToken } from "./JWToken.mjs";
@@ -34,6 +34,12 @@ const ADMIN_TABLES = [
 // RESPONSE
 // ============================================================
 
+/**
+ * Create a JSON response with the supplied HTTP status.
+ * @param {*} data - Binary data to encode.
+ * @param {*} status - The status value used by this operation.
+ * @returns {*} The result of the operation.
+ */
 function jsonResponse(data, status = 200) {
     return Response.json(data, {
         status
@@ -41,6 +47,12 @@ function jsonResponse(data, status = 200) {
 }
 
 
+/**
+ * Create a standardized JSON error response.
+ * @param {*} error - The error value used by this operation.
+ * @param {*} status - The status value used by this operation.
+ * @returns {*} The result of the operation.
+ */
 function errorResponse(error, status) {
     return jsonResponse({
         success: false,
@@ -49,6 +61,11 @@ function errorResponse(error, status) {
 }
 
 
+/**
+ * Apply the configured CORS headers to an existing response.
+ * @param {*} response - The response value used by this operation.
+ * @returns {*} The result of the operation.
+ */
 function corsResponse(response) {
     const headers = new Headers(response.headers);
 
@@ -66,6 +83,11 @@ function corsResponse(response) {
 }
 
 
+/**
+ * Validate a CORS preflight request and return its response.
+ * @param {*} request - The request value used by this operation.
+ * @returns {*} The result of the operation.
+ */
 function handlePreflight(request) {
     const requestedMethod = request.headers.get(
         "Access-Control-Request-Method"
@@ -116,11 +138,21 @@ function handlePreflight(request) {
 // JWT AUTHENTICATION
 // ============================================================
 
+/**
+ * Create an HTTP 401 response for an unauthorized request.
+ * @param {*} message - Human-readable error message.
+ * @returns {*} The result of the operation.
+ */
 function unauthorized(message = "Unauthorized") {
     return errorResponse(message, 401);
 }
 
 
+/**
+ * Normalize a PEM or Base64 public key to Base64URL encoding.
+ * @param {*} value - The value to encode or decode.
+ * @returns {*} The result of the operation.
+ */
 function normalizePublicKey(value) {
     return value
         .replace(/-----BEGIN PUBLIC KEY-----/g, "")
@@ -132,6 +164,12 @@ function normalizePublicKey(value) {
 }
 
 
+/**
+ * Decode and verify the administrator JWT against its configured public key.
+ * @param {*} request - The request value used by this operation.
+ * @param {*} env - The env value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function authenticateAdmin(request, env) {
     const authorization = request.headers.get("Authorization");
     const match = authorization?.match(/^Bearer\s+(\S+)$/i);
@@ -194,6 +232,11 @@ async function authenticateAdmin(request, env) {
 // DATE VALIDATION
 // ============================================================
 
+/**
+ * Check whether a value is a real calendar date in YYYY-MM-DD format.
+ * @param {*} value - The value to encode or decode.
+ * @returns {boolean} The result of the operation.
+ */
 function isValidDate(value) {
     if (
         typeof value !== "string" ||
@@ -219,6 +262,12 @@ function isValidDate(value) {
 // FEEDBACK
 // ------------------------------------------------------------
 
+/**
+ * Validate and store a public feedback submission.
+ * @param {*} request - The request value used by this operation.
+ * @param {*} env - The env value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function handleFeedback(request, env) {
     let data;
 
@@ -279,6 +328,12 @@ async function handleFeedback(request, env) {
 // ERRORS
 // ------------------------------------------------------------
 
+/**
+ * Validate and store a client error report.
+ * @param {*} request - The request value used by this operation.
+ * @param {*} env - The env value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function handleErrors(request, env) {
     let data;
 
@@ -332,6 +387,12 @@ async function handleErrors(request, env) {
 // ANALYTICS
 // ------------------------------------------------------------
 
+/**
+ * Store an analytics payload as JSON.
+ * @param {*} request - The request value used by this operation.
+ * @param {*} env - The env value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function handleAnalytics(request, env) {
     let data;
 
@@ -364,12 +425,22 @@ async function handleAnalytics(request, env) {
 
 
 
+/**
+ * Decode a Base64URL string into its byte representation.
+ * @param {*} value - The value to encode or decode.
+ * @returns {*} The result of the operation.
+ */
 function decodeBase64Url(value) {
     const text = value.replace(/-/g, "+").replace(/_/g, "/");
     const binary = atob(text + "=".repeat((4 - text.length % 4) % 4));
     return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
+/**
+ * Validate the required fields and basic constraints of a comment payload.
+ * @param {*} data - Binary data to encode.
+ * @returns {boolean} The result of the operation.
+ */
 function validCommentPayload(data) {
     return data &&
         typeof data.post_id === "string" &&
@@ -386,6 +457,11 @@ function validCommentPayload(data) {
         typeof data.signed_payload === "string";
 }
 
+/**
+ * Validate the signed comment fields and verify its ECDSA signature using the public key returned by the supplied identity node.
+ * @param {*} data - Binary data to encode.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function verifyCommentSignature(data) {
     let signed;
     try {
@@ -455,6 +531,12 @@ async function verifyCommentSignature(data) {
     }
 }
 
+/**
+ * Validate, authenticate, and store a comment submission, its public profile, and an optional post like.
+ * @param {*} request - The request value used by this operation.
+ * @param {*} env - The env value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function handleCommentSubmission(request, env) {
     let data;
     try {
@@ -507,6 +589,12 @@ async function handleCommentSubmission(request, env) {
     }
 }
 
+/**
+ * Retrieve the approved comments and like total for a post using validated pagination.
+ * @param {*} env - The env value used by this operation.
+ * @param {*} url - The url value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function handlePublicComments(env, url) {
     const postId = url.searchParams.get("post_id");
     const pageText = url.searchParams.get("page") ?? "1";
@@ -552,6 +640,12 @@ async function handlePublicComments(env, url) {
     }
 }
 
+/**
+ * Retrieve administrator comments with optional status filtering and pagination.
+ * @param {*} env - The env value used by this operation.
+ * @param {*} url - The url value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function listAdminComments(env, url) {
     const pageText = url.searchParams.get("page") ?? "1";
     const limitText = url.searchParams.get("limit") ?? "25";
@@ -588,6 +682,12 @@ async function listAdminComments(env, url) {
     }
 }
 
+/**
+ * Retrieve one comment for administrator review.
+ * @param {*} env - The env value used by this operation.
+ * @param {*} id - The id value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function getAdminComment(env, id) {
     try {
         const comment = await env.DB.prepare(
@@ -603,6 +703,13 @@ async function getAdminComment(env, id) {
     }
 }
 
+/**
+ * Change a comment's moderation status to approved or rejected.
+ * @param {*} request - The request value used by this operation.
+ * @param {*} env - The env value used by this operation.
+ * @param {*} id - The id value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function updateAdminComment(request, env, id) {
     let data;
     try {
@@ -624,6 +731,12 @@ async function updateAdminComment(request, env, id) {
     }
 }
 
+/**
+ * Delete one comment by its identifier.
+ * @param {*} env - The env value used by this operation.
+ * @param {*} id - The id value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function deleteAdminComment(env, id) {
     try {
         const result = await env.DB.prepare(
@@ -636,6 +749,14 @@ async function deleteAdminComment(env, id) {
     }
 }
 
+/**
+ * Authenticate and route an administrator comment-management request.
+ * @param {*} request - The request value used by this operation.
+ * @param {*} env - The env value used by this operation.
+ * @param {*} id - The id value used by this operation.
+ * @param {*} url - The url value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function handleAdminCommentsRequest(request, env, id, url) {
     const auth = await authenticateAdmin(request, env);
     if (auth) return auth;
@@ -656,6 +777,13 @@ async function handleAdminCommentsRequest(request, env, id, url) {
 // LIST RECORDS
 // ------------------------------------------------------------
 
+/**
+ * Retrieve a paginated list of records from an allowed administrative table.
+ * @param {*} env - The env value used by this operation.
+ * @param {*} table - The table value used by this operation.
+ * @param {*} page - The page value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function listRecords(env, table, page) {
     const offset = (page - 1) * PAGE_SIZE;
 
@@ -700,6 +828,13 @@ async function listRecords(env, table, page) {
 // GET RECORD
 // ------------------------------------------------------------
 
+/**
+ * Retrieve one record from an allowed administrative table.
+ * @param {*} env - The env value used by this operation.
+ * @param {*} table - The table value used by this operation.
+ * @param {*} id - The id value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function getRecord(env, table, id) {
     try {
         const result = await env.DB.prepare(`
@@ -735,6 +870,13 @@ async function getRecord(env, table, id) {
 // DELETE SINGLE RECORD
 // ------------------------------------------------------------
 
+/**
+ * Delete one record from an allowed administrative table.
+ * @param {*} env - The env value used by this operation.
+ * @param {*} table - The table value used by this operation.
+ * @param {*} id - The id value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function deleteRecord(env, table, id) {
     try {
         const result = await env.DB.prepare(`
@@ -769,6 +911,14 @@ async function deleteRecord(env, table, id) {
 // DELETE RECORDS BY PERIOD
 // ------------------------------------------------------------
 
+/**
+ * Delete records whose creation dates fall within the inclusive date range.
+ * @param {*} env - The env value used by this operation.
+ * @param {*} table - The table value used by this operation.
+ * @param {*} from - The from value used by this operation.
+ * @param {*} to - The to value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function deleteRecordsByPeriod(
     env,
     table,
@@ -823,6 +973,12 @@ async function deleteRecordsByPeriod(
 // DELETE ALL RECORDS
 // ------------------------------------------------------------
 
+/**
+ * Delete all records from the selected administrative table.
+ * @param {*} env - The env value used by this operation.
+ * @param {*} table - The table value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function deleteAllRecords(env, table) {
     try {
         const result = await env.DB.prepare(`
@@ -855,6 +1011,15 @@ const publicRoutes = {
 };
 
 
+/**
+ * Authenticate and route an administrative records request.
+ * @param {*} request - The request value used by this operation.
+ * @param {*} env - The env value used by this operation.
+ * @param {*} resource - The resource value used by this operation.
+ * @param {*} id - The id value used by this operation.
+ * @param {*} url - The url value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function handleAdminRequest(
     request,
     env,
@@ -948,6 +1113,12 @@ async function handleAdminRequest(
 }
 
 
+/**
+ * Validate the request origin and dispatch it to the matching public or administrative route.
+ * @param {*} request - The request value used by this operation.
+ * @param {*} env - The env value used by this operation.
+ * @returns {Promise<*>} The result of the operation.
+ */
 async function handleRequest(request, env) {
     const origin = request.headers.get("Origin");
 
@@ -1018,6 +1189,13 @@ async function handleRequest(request, env) {
 // ============================================================
 
 export default {
+/**
+ * Document the fetch operation.
+ * @param {Request} request - The incoming HTTP request.
+ * @param {Object} env - The Worker environment and configured bindings.
+ * @param {ExecutionContext} ctx - The Worker execution context.
+ * @returns {Promise<*>} The result of the operation.
+ */
     async fetch(request, env, ctx) {
         return handleRequest(request, env);
     }
