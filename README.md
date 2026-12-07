@@ -8,7 +8,7 @@ The service receives, stores, and manages analytics, visitor feedback, user-subm
 
 Blog Records is the backend records and community interaction service of the Subversivo58 blog. It is maintained independently from the static frontend and communicates with it through an HTTP API.
 
-The Worker centralizes data persistence and administrative operations while keeping public submissions separate from administrative authentication. Comment submissions are verified through digital signatures associated with an identity on an externally supplied identity node.
+The Worker centralizes data persistence and administrative operations while keeping public submissions separate from administrative authentication. Comment submissions are integrated with the AuthChainJS federated network. The Worker resolves the author's identity through the federated node URL supplied by the frontend, retrieves the identity's registered public key from that node, and verifies the comment's digital signature before accepting it.
 
 ## Main Features
 
@@ -37,16 +37,20 @@ Error reports are submitted by users; they are not automatically detected or col
 
 ### Signed Comments
 
-- Receives comments associated with a blog post and an AuthChain-style identity identifier.
-- Verifies each comment's ECDSA signature using the public key obtained from the identity node URL supplied with the submission.
+- Integrates comment identity verification with the **AuthChainJS federated network**.
+- Receives comments associated with a blog post and an AuthChainJS identity identifier.
+- Resolves the identity through the federated network node URL supplied by the frontend.
+- Retrieves the identity's registered public key from the selected node through the AuthChainJS public-key endpoint.
+- Verifies the comment's ECDSA signature against that network-registered public key before saving anything.
 - Uses the P-256 curve and SHA-256 for comment signature verification.
+- Rejects submissions when the node cannot resolve the identity, the public key is unavailable or invalid, or the signature does not match the signed comment payload.
 - Stores new comments with the `pending` moderation status.
 - Supports public retrieval of approved comments only.
 - Provides administrative filtering, review, approval, rejection, and deletion.
 - Supports a public alias and WebP avatar associated with the identity profile.
 - Reads the current profile information when returning comments, so profile changes are reflected in previously submitted comments.
 
-The identity node URL is supplied with each comment submission. The Worker does not rely on a single hardcoded identity-node address.
+The identity node URL is supplied with each comment submission by the frontend. This allows the blog to work with nodes in the AuthChainJS federated network instead of being bound to one hardcoded identity server. The Worker uses the selected node to resolve the identity's public key; it does not independently perform federation consensus or validate the network's ledger.
 
 ### Post Likes
 
@@ -141,12 +145,14 @@ The Worker:
 
 1. Validates the submitted comment fields and signed payload.
 2. Checks that the signed values match the submitted post, identity, content, alias, and like indication.
-3. Uses the supplied HTTPS identity-node URL to request the public key for the identity.
-4. Imports the P-256 public key through `CryptoHandler.mjs`.
-5. Verifies the ECDSA signature using SHA-256.
-6. Stores the comment as pending moderation only after successful verification.
+3. Contacts the HTTPS node selected by the frontend within the AuthChainJS federated network.
+4. Requests the registered public key for the submitted identity from the node's `/api/keys/{identity_id}` endpoint.
+5. Checks that the node reports the identity as found and that the returned key is an EC P-256 public key.
+6. Imports the network-resolved public key through `CryptoHandler.mjs`.
+7. Verifies the ECDSA signature using SHA-256 against the exact signed payload.
+8. Stores the comment as pending moderation only after successful identity-key resolution and signature verification.
 
-The identity node URL is part of the submitted comment data, allowing the frontend to select the node.
+The identity node URL is part of the submitted comment data, allowing the frontend to select a node in the AuthChainJS federated network. The Worker resolves the identity's registered public key through that node before validating the signature.
 
 ## Cryptography Library
 
@@ -237,7 +243,7 @@ Blog Records is an independently deployed backend component in the Subversivo58 
 - **Backend:** Cloudflare Worker running the records and comments API.
 - **Persistent storage:** Cloudflare D1.
 - **Administrative authentication:** JWT with EdDSA / Ed25519.
-- **Comment identity verification:** ECDSA / P-256 signatures verified against public keys retrieved from the identity node supplied by the frontend.
+- **Federated identity verification:** comment signatures are verified against identity public keys resolved through a node in the AuthChainJS federated network, selected by the frontend.
 - **Cryptographic primitives:** native Web Crypto API through `CryptoHandler.mjs`.
 
 This separation allows the blog frontend, record storage, and identity infrastructure to evolve independently while communicating through defined HTTP interfaces.
