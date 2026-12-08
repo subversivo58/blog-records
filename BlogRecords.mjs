@@ -490,6 +490,21 @@ async function verifyCommentSignature(data) {
         return false;
     }
 
+    const signedChatInvite = Object.prototype.hasOwnProperty.call(
+        signed,
+        "allow_chat_invite"
+    );
+
+    if (
+        (signedChatInvite && (
+            typeof signed.allow_chat_invite !== "boolean" ||
+            signed.allow_chat_invite !== data.allow_chat_invite
+        )) ||
+        (!signedChatInvite && data.allow_chat_invite !== undefined)
+    ) {
+        return false;
+    }
+
     let node;
     try {
         node = new URL(data.node_url);
@@ -558,6 +573,12 @@ async function handleCommentSubmission(request, env) {
         (typeof data.avatar !== "string" || !data.avatar.startsWith("data:image/webp;base64,"))) {
         return errorResponse("Invalid avatar", 400);
     }
+    if (
+        data.allow_chat_invite !== undefined &&
+        typeof data.allow_chat_invite !== "boolean"
+    ) {
+        return errorResponse("Invalid chat invitation permission", 400);
+    }
     if (!(await verifyCommentSignature(data))) {
         return errorResponse("Invalid identity signature", 401);
     }
@@ -565,11 +586,24 @@ async function handleCommentSubmission(request, env) {
     const id = crypto.randomUUID();
     const statements = [
         env.DB.prepare(
-            "INSERT INTO comment_profiles (identity_id, alias, avatar, updated_at) " +
-            "VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) " +
+            "INSERT INTO comment_profiles " +
+            "(identity_id, alias, avatar, allow_chat_invite, updated_at) " +
+            "VALUES (?, ?, ?, COALESCE(?, 0), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) " +
             "ON CONFLICT(identity_id) DO UPDATE SET alias=excluded.alias, " +
-            "avatar=excluded.avatar, updated_at=excluded.updated_at"
-        ).bind(data.identity_id, data.alias?.trim() || null, data.avatar || null),
+            "avatar=excluded.avatar, " +
+            "allow_chat_invite=COALESCE(?, comment_profiles.allow_chat_invite), " +
+            "updated_at=excluded.updated_at"
+        ).bind(
+            data.identity_id,
+            data.alias?.trim() || null,
+            data.avatar || null,
+            data.allow_chat_invite === undefined
+                ? null
+                : Number(data.allow_chat_invite),
+            data.allow_chat_invite === undefined
+                ? null
+                : Number(data.allow_chat_invite)
+        ),
         env.DB.prepare(
             "INSERT INTO comments (id, post_id, identity_id, content, status) " +
             "VALUES (?, ?, ?, ?, 'pending')"
@@ -622,7 +656,8 @@ async function handlePublicComments(env, url) {
             "SELECT total FROM post_likes WHERE post_id=?"
         ).bind(postId).first();
         const result = await env.DB.prepare(
-            "SELECT c.id, p.alias, p.avatar, c.content, c.created_at " +
+            "SELECT c.id, p.alias, p.avatar, p.allow_chat_invite, " +
+            "c.content, c.created_at " +
             "FROM comments c LEFT JOIN comment_profiles p ON p.identity_id=c.identity_id " +
             "WHERE c.post_id=? AND c.status='approved' " +
             "ORDER BY c.created_at DESC, c.id DESC LIMIT ? OFFSET ?"
