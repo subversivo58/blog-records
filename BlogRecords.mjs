@@ -656,7 +656,7 @@ async function handlePublicComments(env, url) {
             "SELECT total FROM post_likes WHERE post_id=?"
         ).bind(postId).first();
         const result = await env.DB.prepare(
-            "SELECT c.id, p.alias, p.avatar, p.allow_chat_invite, " +
+            "SELECT c.id, c.identity_id, p.alias, p.avatar, p.allow_chat_invite, " +
             "c.content, c.created_at " +
             "FROM comments c LEFT JOIN comment_profiles p ON p.identity_id=c.identity_id " +
             "WHERE c.post_id=? AND c.status='approved' " +
